@@ -2,7 +2,7 @@ version: "3"
 
 services:
   backend:
-    image: dhruvsiprtc/erpapp:2.0.12
+    image: dhruvsiprtc/erpapp:2.0.17
     networks:
       - frappe_network
     deploy:
@@ -16,7 +16,7 @@ services:
       DB_PORT: "5432"
 
   configurator:
-    image: dhruvsiprtc/erpapp:2.0.12
+    image: dhruvsiprtc/erpapp:2.0.17
     networks:
       - frappe_network
     deploy:
@@ -46,7 +46,7 @@ services:
       - logs:/home/frappe/frappe-bench/logs
 
   create-site:
-    image: dhruvsiprtc/erpapp:2.0.12
+    image: dhruvsiprtc/erpapp:2.0.17
     networks:
       - frappe_network
     deploy:
@@ -73,6 +73,11 @@ services:
           fi
         done;
         echo "sites/common_site_config.json found";
+        if [[ -d "sites/$$SITE_NAME" ]]; then
+          echo "$$SITE_NAME already exists, skipping site creation.";
+          bench --site $$SITE_NAME migrate;
+          exit 0;
+        fi;
         echo "Waiting for database to be reachable...";
         wait-for-it -t 120 $$DB_HOST:$$DB_PORT;
         echo "Database is reachable.";
@@ -88,7 +93,7 @@ services:
           --install-app payments \
           --install-app erpusa \
           --install-app billing_customizations \
-          --force 2>&1 | tee /dev/stderr);
+          --set-default 2>&1 | tee /dev/stderr);
         bench_exit_status=$$?;
         if [ $$bench_exit_status -ne 0 ]; then
           if [[ "$$bench_output" == *"already exists"* ]]; then
@@ -101,13 +106,17 @@ services:
         bench set-config -g server_script_enabled 1;
         bench --site $$SITE_NAME migrate;
     environment:
-      SITE_NAME: frontend
-      DB_TYPE: postgres
-      DB_HOST: db
-      DB_PORT: "5432"
-      DB_ROOT_USER: postgres
-      DB_ROOT_PASSWORD: admin
-      ADMIN_PASSWORD: admin
+      # SITE_NAME: frontend
+      # DB_TYPE: postgres
+      # DB_HOST: db
+      # DB_PORT: "5432"
+      # DB_ROOT_USER: postgres
+      # DB_ROOT_PASSWORD: admin
+      # ADMIN_PASSWORD: admin
+      DB_HOST: mariadb
+      DB_PORT: "3306"
+      MYSQL_ROOT_PASSWORD: admin
+      MARIADB_ROOT_PASSWORD: admin
 
   db:
     image: postgres:16
@@ -125,8 +134,31 @@ services:
     volumes:
       - db-data:/var/lib/postgresql/data
 
+  # Temporary MariaDB for migrate-src restore, then migrate-env to postgres frontend
+  mariadb:
+    image: mariadb:10.6
+    networks:
+      - frappe_network
+    healthcheck:
+      test: mysqladmin ping -h localhost --password=admin
+      interval: 1s
+      retries: 20
+    deploy:
+      restart_policy:
+        condition: on-failure
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_unicode_ci
+      - --skip-character-set-client-handshake
+      - --skip-innodb-read-only-compressed # Temporary fix for MariaDB 10.6
+    environment:
+      MYSQL_ROOT_PASSWORD: admin
+      MARIADB_ROOT_PASSWORD: admin
+    volumes:
+      - mariadb-data:/var/lib/mysql
+
   frontend:
-    image: dhruvsiprtc/erpapp:2.0.12
+    image: dhruvsiprtc/erpapp:2.0.17
     networks:
       - frappe_network
     depends_on:
@@ -152,7 +184,7 @@ services:
       - "8080:8080"
 
   queue-long:
-    image: dhruvsiprtc/erpapp:2.0.12
+    image: dhruvsiprtc/erpapp:2.0.17
     networks:
       - frappe_network
     deploy:
@@ -171,7 +203,7 @@ services:
       FRAPPE_REDIS_QUEUE: redis://redis-queue:6379
 
   queue-short:
-    image: dhruvsiprtc/erpapp:2.0.12
+    image: dhruvsiprtc/erpapp:2.0.17
     networks:
       - frappe_network
     deploy:
@@ -208,7 +240,7 @@ services:
         condition: on-failure
 
   scheduler:
-    image: dhruvsiprtc/erpapp:2.0.12
+    image: dhruvsiprtc/erpapp:2.0.17
     networks:
       - frappe_network
     deploy:
@@ -222,7 +254,7 @@ services:
       - logs:/home/frappe/frappe-bench/logs
 
   websocket:
-    image: dhruvsiprtc/erpapp:2.0.12
+    image: dhruvsiprtc/erpapp:2.0.17
     networks:
       - frappe_network
     deploy:
@@ -240,6 +272,7 @@ services:
 
 volumes:
   db-data:
+  mariadb-data:
   redis-queue-data:
   sites:
   logs:
