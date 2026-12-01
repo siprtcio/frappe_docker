@@ -78,10 +78,7 @@ services:
         done;
         echo "sites/common_site_config.json found";
         bench new-site --mariadb-user-host-login-scope='%' --admin-password=admin --db-root-username=root --db-root-password=admin --install-app erpnext --set-default frontend;
-        bench install-app payments;
-        bench install-app erpusa;
-        bench install-app billing_customizations;
-        bench install-app frappe_assistant_core;
+        bench install-app opto_customizations;
         bench set-config -g server_script_enabled 1;
         bench migrate;
 
