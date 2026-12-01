@@ -104,17 +104,17 @@ services:
         bench set-config -g server_script_enabled 1;
         bench --site $$SITE_NAME migrate;
     environment:
-      # SITE_NAME: frontend
-      # DB_TYPE: postgres
-      # DB_HOST: db
-      # DB_PORT: "5432"
-      # DB_ROOT_USER: postgres
-      # DB_ROOT_PASSWORD: admin
-      # ADMIN_PASSWORD: admin
-      DB_HOST: mariadb
-      DB_PORT: "3306"
-      MYSQL_ROOT_PASSWORD: admin
-      MARIADB_ROOT_PASSWORD: admin
+      SITE_NAME: frontend
+      DB_TYPE: postgres
+      DB_HOST: db
+      DB_PORT: "5432"
+      DB_ROOT_USER: postgres
+      DB_ROOT_PASSWORD: admin
+      ADMIN_PASSWORD: admin
+      # DB_HOST: mariadb
+      # DB_PORT: "3306"
+      # MYSQL_ROOT_PASSWORD: admin
+      # MARIADB_ROOT_PASSWORD: admin
 
   db:
     image: postgres:16
@@ -132,28 +132,28 @@ services:
     volumes:
       - db-data:/var/lib/postgresql/data
 
-  # Temporary MariaDB for migrate-src restore, then migrate-env to postgres frontend
-  mariadb:
-    image: mariadb:10.6
-    networks:
-      - frappe_network
-    healthcheck:
-      test: mysqladmin ping -h localhost --password=admin
-      interval: 1s
-      retries: 20
-    deploy:
-      restart_policy:
-        condition: on-failure
-    command:
-      - --character-set-server=utf8mb4
-      - --collation-server=utf8mb4_unicode_ci
-      - --skip-character-set-client-handshake
-      - --skip-innodb-read-only-compressed # Temporary fix for MariaDB 10.6
-    environment:
-      MYSQL_ROOT_PASSWORD: admin
-      MARIADB_ROOT_PASSWORD: admin
-    volumes:
-      - mariadb-data:/var/lib/mysql
+  # # Temporary MariaDB for migrate-src restore, then migrate-env to postgres frontend
+  # mariadb:
+  #   image: mariadb:10.6
+  #   networks:
+  #     - frappe_network
+  #   healthcheck:
+  #     test: mysqladmin ping -h localhost --password=admin
+  #     interval: 1s
+  #     retries: 20
+  #   deploy:
+  #     restart_policy:
+  #       condition: on-failure
+  #   command:
+  #     - --character-set-server=utf8mb4
+  #     - --collation-server=utf8mb4_unicode_ci
+  #     - --skip-character-set-client-handshake
+  #     - --skip-innodb-read-only-compressed # Temporary fix for MariaDB 10.6
+  #   environment:
+  #     MYSQL_ROOT_PASSWORD: admin
+  #     MARIADB_ROOT_PASSWORD: admin
+  #   volumes:
+  #     - mariadb-data:/var/lib/mysql
 
   frontend:
     image: dhruvsiprtc/erpapp:2.0.17
