@@ -228,6 +228,20 @@ jobs:
 
           echo "Containerfile and apps.json found."
 
+      - name: Resolve Frappe branch from source
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Override workflow-file env (e.g. main still has version-15) with the
+          # source branch Containerfile default so ERPNext/Frappe majors match.
+          FRAPPE_BRANCH="$(grep -E '^ARG FRAPPE_BRANCH=' images/layered/Containerfile | tail -1 | cut -d= -f2-)"
+          if [ -z "${FRAPPE_BRANCH}" ]; then
+            echo "ERROR: Could not resolve FRAPPE_BRANCH from images/layered/Containerfile"
+            exit 1
+          fi
+          echo "FRAPPE_BRANCH=${FRAPPE_BRANCH}" >> "$GITHUB_ENV"
+          echo "Resolved FRAPPE_BRANCH=${FRAPPE_BRANCH} from source Containerfile"
+
       - name: Encode apps.json
         shell: bash
         run: |
