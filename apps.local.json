@@ -1,0 +1,10 @@
+[
+  {
+    "url": "https://github.com/frappe/erpnext",
+    "branch": "version-16"
+  },
+  {
+    "url": "/opt/frappe/opto_customizations",
+    "branch": "develop"
+  }
+]

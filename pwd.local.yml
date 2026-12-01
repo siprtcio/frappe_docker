@@ -1,0 +1,309 @@
+# Opto local stack: build custom image from apps.json + sibling opto_customizations, then run.
+# Usage:
+#   ./local-up.sh
+# or:
+#   export APPS_JSON_BASE64=$(base64 < apps.json | tr -d '\n')
+#   docker compose -f pwd.local.yml up -d --build
+
+x-stack-config:
+  local_image: &local_image opto_customizations:local
+  custom_app: &custom_app opto_customizations
+  site_name: &site_name frontend
+  frappe_site_name_header: &site_name_header frontend
+  http_publish_port: &http_port "8080:8080"
+  db_root_password: &db_root_password admin
+  upstream_real_ip_address: &upstream_real_ip 127.0.0.1
+  upstream_real_ip_header: &upstream_real_ip_header X-Forwarded-For
+  upstream_real_ip_recursive: &upstream_real_ip_recursive "off"
+  proxy_read_timeout: &proxy_read_timeout "120"
+  client_max_body_size: &client_max_body_size 50m
+
+x-customizable-image: &customizable_image
+  image: *local_image
+  pull_policy: never
+  build:
+    context: .
+    dockerfile: images/layered/Containerfile.local
+    additional_contexts:
+      opto_app: ../opto_customizations
+    args:
+      FRAPPE_BRANCH: version-16
+      FRAPPE_PATH: https://github.com/frappe/frappe
+      APPS_JSON_BASE64: ${APPS_JSON_BASE64}
+
+x-depends-on-configurator: &depends_on_configurator
+  depends_on:
+    configurator:
+      condition: service_completed_successfully
+
+x-depends-on-bootstrap: &depends_on_bootstrap
+  depends_on:
+    configurator:
+      condition: service_completed_successfully
+    migrate-site:
+      condition: service_completed_successfully
+
+x-frappe-volumes: &frappe_volumes
+  volumes:
+    - sites:/home/frappe/frappe-bench/sites
+    - logs:/home/frappe/frappe-bench/logs
+
+x-backend-defaults: &backend_defaults
+  <<: [*depends_on_bootstrap, *customizable_image, *frappe_volumes]
+  networks:
+    - frappe_network
+
+services:
+  backend:
+    <<: *backend_defaults
+    deploy:
+      restart_policy:
+        condition: on-failure
+    environment:
+      DB_HOST: db
+      DB_PORT: "3306"
+      MYSQL_ROOT_PASSWORD: *db_root_password
+      MARIADB_ROOT_PASSWORD: *db_root_password
+
+  configurator:
+    <<: [*customizable_image, *frappe_volumes]
+    networks:
+      - frappe_network
+    deploy:
+      restart_policy:
+        condition: none
+    depends_on: {}
+    entrypoint:
+      - bash
+      - -c
+    command:
+      - >
+        ls -1 apps > sites/apps.txt;
+        bench set-config -g db_host $$DB_HOST;
+        bench set-config -gp db_port $$DB_PORT;
+        bench set-config -g redis_cache "redis://$$REDIS_CACHE";
+        bench set-config -g redis_queue "redis://$$REDIS_QUEUE";
+        bench set-config -g redis_socketio "redis://$$REDIS_QUEUE";
+        bench set-config -gp socketio_port $$SOCKETIO_PORT;
+    environment:
+      DB_HOST: db
+      DB_PORT: "3306"
+      REDIS_CACHE: redis-cache:6379
+      REDIS_QUEUE: redis-queue:6379
+      SOCKETIO_PORT: "9000"
+
+  create-site:
+    <<: [*customizable_image, *frappe_volumes]
+    networks:
+      - frappe_network
+    deploy:
+      restart_policy:
+        condition: none
+    depends_on:
+      configurator:
+        condition: service_completed_successfully
+      db:
+        condition: service_healthy
+    environment:
+      SITE_NAME: *site_name
+      CUSTOM_APP: *custom_app
+      SITE_ADMIN_PASSWORD: *db_root_password
+    entrypoint:
+      - bash
+      - -c
+    command:
+      - >
+        set -euo pipefail;
+        wait-for-it -t 120 db:3306;
+        wait-for-it -t 120 redis-cache:6379;
+        wait-for-it -t 120 redis-queue:6379;
+        export start=`date +%s`;
+        until [[ -n `grep -hs ^ sites/common_site_config.json | jq -r ".db_host // empty"` ]] && \
+          [[ -n `grep -hs ^ sites/common_site_config.json | jq -r ".redis_cache // empty"` ]] && \
+          [[ -n `grep -hs ^ sites/common_site_config.json | jq -r ".redis_queue // empty"` ]];
+        do
+          echo "Waiting for sites/common_site_config.json to be created";
+          sleep 5;
+          if (( `date +%s`-start > 120 )); then
+            echo "could not find sites/common_site_config.json with required keys";
+            exit 1
+          fi
+        done;
+        echo "sites/common_site_config.json found";
+        printf '[client]\nskip-ssl\n' > $$HOME/.my.cnf;
+        if [ ! -d "sites/$$SITE_NAME" ]; then
+          echo "Creating site $$SITE_NAME";
+          bench new-site $$SITE_NAME \
+            --mariadb-user-host-login-scope='%' \
+            --admin-password=$$SITE_ADMIN_PASSWORD \
+            --db-root-username=root \
+            --db-root-password=$$SITE_ADMIN_PASSWORD \
+            --install-app erpnext \
+            --set-default;
+          bench --site $$SITE_NAME install-app $$CUSTOM_APP;
+          bench set-config -g server_script_enabled 1;
+        else
+          echo "Site $$SITE_NAME already exists, skipping new-site";
+          if ! bench --site $$SITE_NAME list-apps | grep -qx "$$CUSTOM_APP"; then
+            bench --site $$SITE_NAME install-app $$CUSTOM_APP;
+          fi
+        fi;
+        echo "create-site finished for $$SITE_NAME";
+
+  migrate-site:
+    <<: [*customizable_image, *frappe_volumes]
+    networks:
+      - frappe_network
+    deploy:
+      restart_policy:
+        condition: none
+    depends_on:
+      create-site:
+        condition: service_completed_successfully
+      db:
+        condition: service_healthy
+    environment:
+      SITE_NAME: *site_name
+    entrypoint:
+      - bash
+      - -c
+    command:
+      - >
+        set -euo pipefail;
+        wait-for-it -t 120 db:3306;
+        if [ ! -d "sites/$$SITE_NAME" ]; then
+          echo "ERROR: sites/$$SITE_NAME not found after create-site";
+          exit 1
+        fi;
+        echo "Running bench migrate for site $$SITE_NAME";
+        bench --site $$SITE_NAME migrate;
+        echo "Migration finished for $$SITE_NAME";
+
+  db:
+    image: mariadb:10.6
+    networks:
+      - frappe_network
+    healthcheck:
+      test: mysqladmin ping -h localhost --password=admin
+      interval: 1s
+      retries: 20
+    deploy:
+      restart_policy:
+        condition: on-failure
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_unicode_ci
+      - --skip-character-set-client-handshake
+      - --skip-innodb-read-only-compressed
+    environment:
+      MYSQL_ROOT_PASSWORD: *db_root_password
+      MARIADB_ROOT_PASSWORD: *db_root_password
+    volumes:
+      - db-data:/var/lib/mysql
+
+  frontend:
+    <<: [*customizable_image, *frappe_volumes]
+    networks:
+      - frappe_network
+    depends_on:
+      migrate-site:
+        condition: service_completed_successfully
+      backend:
+        condition: service_started
+      websocket:
+        condition: service_started
+    deploy:
+      restart_policy:
+        condition: on-failure
+    command:
+      - nginx-entrypoint.sh
+    environment:
+      BACKEND: backend:8000
+      FRAPPE_SITE_NAME_HEADER: *site_name_header
+      SOCKETIO: websocket:9000
+      UPSTREAM_REAL_IP_ADDRESS: *upstream_real_ip
+      UPSTREAM_REAL_IP_HEADER: *upstream_real_ip_header
+      UPSTREAM_REAL_IP_RECURSIVE: *upstream_real_ip_recursive
+      PROXY_READ_TIMEOUT: *proxy_read_timeout
+      CLIENT_MAX_BODY_SIZE: *client_max_body_size
+    ports:
+      - *http_port
+
+  queue-long:
+    <<: *backend_defaults
+    deploy:
+      restart_policy:
+        condition: on-failure
+    command:
+      - bench
+      - worker
+      - --queue
+      - long,default,short
+    environment:
+      FRAPPE_REDIS_CACHE: redis://redis-cache:6379
+      FRAPPE_REDIS_QUEUE: redis://redis-queue:6379
+
+  queue-short:
+    <<: *backend_defaults
+    deploy:
+      restart_policy:
+        condition: on-failure
+    command:
+      - bench
+      - worker
+      - --queue
+      - short,default
+    environment:
+      FRAPPE_REDIS_CACHE: redis://redis-cache:6379
+      FRAPPE_REDIS_QUEUE: redis://redis-queue:6379
+
+  redis-queue:
+    image: redis:6.2-alpine
+    networks:
+      - frappe_network
+    deploy:
+      restart_policy:
+        condition: on-failure
+    volumes:
+      - redis-queue-data:/data
+
+  redis-cache:
+    image: redis:6.2-alpine
+    networks:
+      - frappe_network
+    deploy:
+      restart_policy:
+        condition: on-failure
+
+  scheduler:
+    <<: *backend_defaults
+    deploy:
+      restart_policy:
+        condition: on-failure
+    command:
+      - bench
+      - schedule
+
+  websocket:
+    <<: [*depends_on_bootstrap, *customizable_image, *frappe_volumes]
+    networks:
+      - frappe_network
+    deploy:
+      restart_policy:
+        condition: on-failure
+    command:
+      - node
+      - /home/frappe/frappe-bench/apps/frappe/socketio.js
+    environment:
+      FRAPPE_REDIS_CACHE: redis://redis-cache:6379
+      FRAPPE_REDIS_QUEUE: redis://redis-queue:6379
+
+volumes:
+  db-data:
+  redis-queue-data:
+  sites:
+  logs:
+
+networks:
+  frappe_network:
+    driver: bridge
