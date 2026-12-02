@@ -91,6 +91,7 @@ services:
           --mariadb-root-password=$$DB_ROOT_PASSWORD \
           --install-app erpnext \
           --install-app opto_customizations \
+          --install-app frappe_assistant_core \
           --set-default 2>&1 | tee /dev/stderr);
         bench_exit_status=$$?;
         if [ $$bench_exit_status -ne 0 ]; then

@@ -2,7 +2,7 @@ version: "3"
 
 services:
   backend:
-    image: opto_customizations:local
+    image: opto_customizations:35
     networks:
       - frappe_network
     deploy:
@@ -18,7 +18,7 @@ services:
       MARIADB_ROOT_PASSWORD: admin
 
   configurator:
-    image: opto_customizations:local
+    image: opto_customizations:35
     networks:
       - frappe_network
     deploy:
@@ -47,7 +47,7 @@ services:
       - logs:/home/frappe/frappe-bench/logs
 
   create-site:
-    image: opto_customizations:local
+    image: opto_customizations:35
     networks:
       - frappe_network
     deploy:
@@ -80,6 +80,7 @@ services:
         printf '[client]\nskip-ssl\n' > $$HOME/.my.cnf;
         bench new-site --mariadb-user-host-login-scope='%' --admin-password=admin --db-root-username=root --db-root-password=admin --install-app erpnext --set-default frontend;
         bench --site frontend install-app opto_customizations;
+        bench --site frontend install-app frappe_assistant_core;
         bench set-config -g server_script_enabled 1;
         bench --site frontend migrate;
 
@@ -106,7 +107,7 @@ services:
       - db-data:/var/lib/mysql
 
   frontend:
-    image: opto_customizations:local
+    image: opto_customizations:35
     networks:
       - frappe_network
     depends_on:
@@ -132,7 +133,7 @@ services:
       - "8080:8080"
 
   queue-long:
-    image: opto_customizations:local
+    image: opto_customizations:35
     networks:
       - frappe_network
     deploy:
@@ -151,7 +152,7 @@ services:
       FRAPPE_REDIS_QUEUE: redis://redis-queue:6379
 
   queue-short:
-    image: opto_customizations:local
+    image: opto_customizations:35
     networks:
       - frappe_network
     deploy:
@@ -188,7 +189,7 @@ services:
         condition: on-failure
 
   scheduler:
-    image: opto_customizations:local
+    image: opto_customizations:35
     networks:
       - frappe_network
     deploy:
@@ -202,7 +203,7 @@ services:
       - logs:/home/frappe/frappe-bench/logs
 
   websocket:
-    image: opto_customizations:local
+    image: opto_customizations:35
     networks:
       - frappe_network
     deploy:
