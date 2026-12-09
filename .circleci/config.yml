@@ -1,4 +1,4 @@
-# Disabled: builds moved to .github/workflows/manual-release-build.yml
+# Disabled: builds moved to .github/workflows/main.yml
 # Kept for reference (former CircleCI pipeline).
 #
 # version: 2.1
