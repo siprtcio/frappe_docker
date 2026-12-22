@@ -5,7 +5,7 @@
     },
     {
       "url": "https://__GITHUB_TOKEN__@github.com/siprtcio/billing_customizations.git",
-      "branch": "develop"
+      "branch": "feature/catalogue-fixture-exports"
     },
     {
       "url": "https://github.com/buildswithpaul/Frappe_Assistant_Core",
